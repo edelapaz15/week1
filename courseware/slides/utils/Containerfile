@@ -1,0 +1,40 @@
+# Containerfile for the How Modern Programmers Think slide toolchain.
+#
+# Builds a small Linux image that can convert the Markdown slide decks in
+# ../md into PowerPoint (.pptx) and PDF, plus a merged all-modules PDF.
+#
+# Pipeline inside the container (see entrypoint.sh):
+#   Markdown --(pandoc)--> .pptx --(LibreOffice headless)--> .pdf --(pdfunite)--> combined.pdf
+#
+# Build + run it with the wrapper scripts in this folder (convert.sh / convert.ps1),
+# which use podman by default (override with CONTAINER_ENGINE=docker).
+
+FROM debian:bookworm-slim
+
+# Toolchain:
+#   pandoc            - Markdown -> PPTX
+#   libreoffice-impress - PPTX -> PDF (headless)
+#   poppler-utils     - pdfunite, to merge per-module PDFs into one deck
+#   fonts-*           - readable fonts so LibreOffice renders text cleanly
+# --no-install-recommends keeps the image lean; LibreOffice still pulls a fair
+# amount, but this is by far the simplest reliable pptx->pdf path.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        pandoc \
+        libreoffice-impress \
+        poppler-utils \
+        fonts-dejavu \
+        fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+# Strip any CR characters (in case the file was checked out with CRLF on
+# Windows) and make it executable, so the shebang works inside Linux.
+RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
+    && chmod +x /usr/local/bin/entrypoint.sh
+
+# The slides directory is mounted at /work at run time; entrypoint.sh reads
+# /work/md and writes /work/pptx and /work/pdf.
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
